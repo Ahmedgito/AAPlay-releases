@@ -1,0 +1,33 @@
+name: Update download total
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: download-total
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update downloads.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EARLIER: 4000 # downloads before the app moved to GitHub Releases
+        run: |
+          set -euo pipefail
+          count=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].assets[] | select(.name | endswith(".apk")) | .download_count' | awk '{s += $1} END {print s + 0}')
+          total=$(printf '%d' $((EARLIER + count)) | sed -E ':a;s/^([0-9]+)([0-9]{3})/\1,\2/;ta')
+          printf '{"schemaVersion":1,"label":"Total downloads","message":"%s","color":"brightgreen"}\n' "$total" > downloads.json
+          git add downloads.json
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update download total"
+          git push
